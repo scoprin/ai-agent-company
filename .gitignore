@@ -1,0 +1,19 @@
+# Environment and secrets
+.env
+*.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+
+# Transcripts are generated locally; keep the folder, not the files
+transcripts/*
+!transcripts/.gitkeep
+
+# OS
+.DS_Store
