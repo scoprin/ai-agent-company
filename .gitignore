@@ -15,5 +15,11 @@ venv/
 transcripts/*
 !transcripts/.gitkeep
 
+# Workspace scratchpad + blackboard state (generated locally)
+workspace/*
+!workspace/.gitkeep
+.blackboard.json
+blackboard.json
+
 # OS
 .DS_Store

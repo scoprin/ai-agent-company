@@ -23,9 +23,12 @@ python main.py brainstorm --topic "Launch a new AI note-taking app" --rounds 3
 | 🧠 **Shared brainstorm** | All 8 agents discuss a topic in rounds, the CEO moderates and summarises, and a Markdown transcript is saved to `transcripts/` |
 | 💬 **Shared chat** | Talk to the whole company at once — the relevant agents answer, the CEO summarises |
 | 📋 **One task, one team** | `python main.py run --task "..."` routes a task to the right agents |
+| 🔧 **Real tools** | Agents call sandboxed tools — filesystem, Python REPL, calculator, web fetch/search — with per-role permissions |
+| 🗂️ **Blackboard memory** | Shared state (decisions, artifacts, budgets) that outlives one chat; the CEO/PM can summarise all deliverables |
+| ✅ **Approval loop** | A Worker proposes an artifact, a Reviewer checks it against acceptance criteria, it is revised (max 3 rounds) and only then committed |
 | 🔌 **Pluggable LLM** | `mock` (default, free), `openai`, `anthropic`, `ollama` — swap with one flag |
 | ✏️ **Editable team** | Every agent lives in `config/agents.yaml` — change a role or add an agent without touching code |
-| ✅ **Tested** | Smoke tests run with no API key and no network |
+| ✅ **Tested** | 75 unit tests run with no API key and no network |
 
 ---
 
@@ -62,6 +65,21 @@ python main.py chat --message "How should we price the app?"
 # Give the company one task
 python main.py run --task "Plan our Q1 product launch and budget"
 
+# Let agents use their tools while working (calculator, files, web)
+python main.py run --task "Check the launch budget" --tools
+
+# Run a Worker -> Reviewer approval loop for a budget artifact
+python main.py workflow --task "Write a launch budget" --kind budget --title "Launch budget" --worker finance_officer --reviewer ceo
+
+# Produce one approved artifact end-to-end (saved to workspace/ + blackboard)
+python main.py artifact --kind spec --title "Launch spec" --task "Write the launch spec"
+python main.py artifact --kind code --title "Launch checklist" --task "Write the launch checklist code"
+
+# List tools, or call one directly (permission-checked, as Kai)
+python main.py tools --list
+python main.py tools --call calculator --args '{"expression": "1200 + 350"}'
+python main.py tools --call calculator --args '{"expression": "1200 + 350"}' --as-agent finance_officer
+
 # Join a brainstorm yourself — comment after each round
 python main.py brainstorm --topic "Should we go remote-first?" --rounds 2 --interactive
 
@@ -93,13 +111,20 @@ Each agent has a human-like name, a clear mission, responsibilities, a decision 
 ```mermaid
 flowchart TD
     User([You — CLI]) --> CLI[main.py / src/cli.py]
-    CLI --> Company[src/company.py<br/>Company: team + routing]
+    CLI --> Company[src/company.py<br/>Company: team + routing + tools]
     CLI --> Brainstorm[src/brainstorm.py<br/>BrainstormSession]
     CLI --> Chat[src/chat.py<br/>InteractiveChat]
-    Company --> Agents[src/agents.py<br/>Agent definitions]
-    Agents --> Config[config/agents.yaml<br/>8 roles, editable]
-    Brainstorm --> Company
-    Chat --> Company
+    CLI --> Workflow[src/workflow.py<br/>ApprovalLoop: Worker → Reviewer]
+    Company --> Agents[src/agents.py<br/>Agent definitions + tool permissions]
+    Agents --> Config[config/agents.yaml<br/>8 roles + tools per role]
+    Company --> Tools[src/tools.py<br/>filesystem · python_repl · calculator · web_fetch · web_search]
+    Tools --> Sandbox[workspace/<br/>sandboxed scratchpad]
+    Company --> Board[src/memory.py<br/>Blackboard: decisions · artifacts · budgets]
+    Board --> Persist[workspace/blackboard.json<br/>persisted shared state]
+    Workflow --> Board
+    Brainstorm --> Board
+    Chat --> Board
+    Workflow --> Sandbox
     Company --> LLM[src/llm.py<br/>Pluggable LLM layer]
     LLM --> Mock[mock — demo<br/>no key, no network]
     LLM --> OpenAI[openai]
@@ -113,15 +138,153 @@ flowchart TD
 | File | What it does |
 |---|---|
 | `main.py` | Entry point. Adds the project root to `sys.path` and calls the CLI |
-| `src/cli.py` | Argument parsing: `brainstorm`, `chat`, `run`, `--list-agents`, `--provider`, `--demo` |
-| `src/company.py` | `Company`: holds the agents and the provider; routes tasks to the right agents by keyword, always ending with the CEO |
-| `src/agents.py` | `Agent` model and `load_agents()` — reads `config/agents.yaml` |
-| `src/brainstorm.py` | `BrainstormSession`: round-robin discussion, CEO moderation, Markdown transcript |
-| `src/chat.py` | `InteractiveChat` and `answer_once()`: shared chat with the whole team |
+| `src/cli.py` | Argument parsing: `brainstorm`, `chat`, `run`, `workflow`, `artifact`, `tools`, `--list-agents`, `--provider`, `--demo`, `--workspace` |
+| `src/company.py` | `Company`: holds the agents, the provider, the Blackboard and the ToolRegistry; routes tasks, enforces tool permissions, summarises deliverables |
+| `src/agents.py` | `Agent` model (incl. `tools` + `tool_policy`) and `load_agents()` — reads `config/agents.yaml` |
+| `src/tools.py` | `Tool` interface (schema validation), `FileSystemTool`, `PythonReplTool`, `CalculatorTool`, `WebFetchTool`, `WebSearchTool`, tool-call parsing and `run_tool_loop` |
+| `src/memory.py` | `Blackboard` (shared state), `WorkingMemory` (short-term, last 20 messages), artifact storage with JSON persistence, `summarize_deliverables` |
+| `src/workflow.py` | `ApprovalLoop`: Worker proposes → Reviewer checks acceptance criteria → revise (max 3) → commit to the Blackboard; `run_workflow` for the CLI |
+| `src/brainstorm.py` | `BrainstormSession`: round-robin discussion, CEO moderation, Markdown transcript — every turn is also posted to the Blackboard |
+| `src/chat.py` | `InteractiveChat` and `answer_once()`: shared chat with the whole team — messages and decisions go to the Blackboard |
 | `src/llm.py` | `get_provider()`: `mock`, `openai`, `anthropic`, `ollama` — all HTTP via the standard library |
 | `config/agents.yaml` | The team. Edit this to change the company — no code changes needed |
 
-**Dependencies:** Python 3.10+, only `pyyaml` and `python-dotenv` (both optional at runtime in demo mode — `python-dotenv` is only used to load `.env` if installed, and the mock provider needs no network at all).
+**Dependencies:** Python 3.10+, only `pyyaml` and `python-dotenv` (both optional at runtime in demo mode — `python-dotenv` is only used to load `.env` if installed, and the mock provider needs no network at all). The tool engine, blackboard and workflow use only the standard library.
+
+---
+
+## 🔧 Tool Execution
+
+Agents are no longer just talkers: they can call tools, and the
+results feed back into their context loop.
+
+| Tool | What it does | Who may use it |
+|---|---|---|
+| `filesystem` | Read / write / list files inside the sandboxed `workspace/` directory (`..` escapes and absolute paths outside it are rejected) | Kai, Ava, Milo, Lena, Leo, Iris, Nora |
+| `python_repl` | Evaluate a small Python snippet in a restricted namespace (no `os`/`sys`/`subprocess`, no `open`/`eval`/`exec`, 2 s limit) | Kai, Iris |
+| `calculator` | Safe arithmetic (AST-parsed, never `eval`) — budgets, totals, margins | Nora, Kai, Ava, Milo, Iris |
+| `web_fetch` | Fetch a URL (stdlib only, 5 s timeout, 200 KB cap); returns a deterministic mock result offline instead of crashing | Kai, Ava, Milo, Lena, Leo, Iris |
+| `web_search` | Deterministic mock web search (DuckDuckGo-style, offline, no key) | Ava, Milo, Lena, Leo, Iris, Kai |
+
+Permissions live in `config/agents.yaml` (`tools: [...]` per agent,
+plus a `tool_policy` note). Sofia (HR) deliberately has **no tools**:
+people decisions are made by conversation. Calling a tool you are not
+allowed to use returns a clear error instead of running.
+
+An agent requests a tool call in its output like this:
+
+```
+[TOOL: calculator {"expression": "1200 + 350"}]
+```
+
+or in a fenced block:
+
+    ```tool
+    {"tool": "calculator", "args": {"expression": "1200 + 350"}}
+    ```
+
+`run_tool_loop` (in `src/tools.py`) parses the call, executes it,
+and feeds the result back to the agent for up to 5 steps. Try it:
+
+```bash
+python main.py run --task "Check the launch budget" --tools
+python main.py tools --call python_repl --args '{"code": "sum([120, 350, 80])"}' --as-agent software_engineer
+```
+
+> **Sandbox limits.** The Python REPL is a *light* sandbox for demo
+> code, not a security boundary for untrusted code: it blocks
+> dangerous imports and builtins and caps time/output, but it runs in
+> the same process. Do not feed it code you would not run yourself.
+> The filesystem tool can only touch `workspace/`; the web tools never
+> execute downloaded code.
+
+---
+
+## 🗂️ Blackboard — Shared Memory
+
+Instead of concatenating the whole conversation into every prompt,
+the company shares one **Blackboard** (`src/memory.py`):
+
+* **Short-term Working Memory** — the current task, the current
+  round, and the last 20 messages.
+* **Long-term Key-Value artifact storage** — approved specs, code
+  snippets and budgets, stored by key and persisted to
+  `workspace/blackboard.json`.
+* **Sections** — `task`, `decisions`, `artifacts`, `budgets`,
+  `notes`, `messages`. Every brainstorm turn, chat reply and
+  approved artifact is posted there.
+
+The CEO (Ava) and the Project Manager (Milo) can read the entire
+blackboard and summarise what the company has delivered:
+
+```bash
+python main.py run --task "Plan our Q1 product launch and budget"
+python main.py workflow --task "Write a launch budget" --kind budget --title "Launch budget" --worker finance_officer --reviewer ceo
+# the workflow output ends with a deliverables summary from the blackboard
+```
+
+```python
+from src.company import Company
+company = Company(provider="mock")
+company.run_task("Plan the launch")
+print(company.summarize_deliverables("ceo"))  # only ceo / project_manager may do this
+board = company.blackboard
+board.save()  # -> workspace/blackboard.json
+```
+
+---
+
+## ✅ Approval Loop — Structured Decisions
+
+When the company has to *produce* something, it does not just chat
+about it. `src/workflow.py` runs an **Approval Loop**:
+
+1. **Worker** proposes an artifact (e.g. Kai writes code, Nora
+   writes a budget, Lena writes a spec).
+2. **Reviewer** evaluates it against predefined acceptance criteria
+   and returns Pass/Fail + critique + suggestions.
+3. **Rejected?** The artifact goes back to the Worker with the
+   feedback — at most 3 iterations, then it is marked
+   `needs-human-review`.
+4. **Approved?** The artifact is committed to the Blackboard and
+   saved as a file under `workspace/`.
+
+Acceptance criteria per artifact kind:
+
+| Kind | Criteria |
+|---|---|
+| `code` | Has tests · No secrets embedded · Readable / structured |
+| `budget` | Totals add up · Within the stated limit · Costs cite a source/owner |
+| `spec` | Clear and structured · Success is measurable · Scope is stated |
+
+```bash
+# Budget: Nora (Finance) proposes, Ava (CEO) reviews
+python main.py workflow --task "Write a launch budget" --kind budget --title "Launch budget" --worker finance_officer --reviewer ceo
+
+# Spec: Lena proposes, Iris reviews
+python main.py artifact --kind spec --title "Launch spec" --task "Write the launch spec" --worker product_manager --reviewer data_analyst
+
+# Code: Kai proposes, Iris reviews
+python main.py artifact --kind code --title "Launch checklist" --task "Write the launch checklist code"
+```
+
+Example output (budget, approved in 1 iteration):
+
+```
+Workflow result: approved after 1 iteration(s)
+  Iteration 1 (v1): PASS
+    ✓ totals_add_up: line items sum to $550.00, stated Total is $550.00
+    ✓ within_limit: total $550.00 vs limit $2000.00
+    ✓ sources_cited: costs cite a source/owner
+
+Approved artifact: Launch budget (v1)
+Saved to: workspace/launch-budget.md
+Committed to blackboard as: launch-budget
+```
+
+See a full worked example with the review trail:
+[`examples/artifact_example.md`](examples/artifact_example.md) and
+[`examples/workflow_example.md`](examples/workflow_example.md).
 
 ---
 
@@ -225,16 +388,23 @@ python -m unittest discover -s tests -v
 python -m py_compile main.py src/*.py tests/*.py
 ```
 
-The tests check that all 8 agents load with missions, KPIs and system prompts, that mock replies are role-specific, that task routing picks the right agents, and that a 2-round brainstorm produces a transcript containing every agent.
+75 tests, all with no API key and no network:
+
+* `tests/test_agents.py` (11) — agents load, mock replies are role-specific, routing, brainstorm transcripts.
+* `tests/test_tools.py` — tool schema validation, filesystem sandbox escapes, Python REPL safety (blocked imports), calculator correctness, web mock fallbacks, tool-call parsing, per-agent permissions, the tool loop.
+* `tests/test_memory.py` — blackboard post/get/summary, bounded working memory, artifact storage and JSON persistence, CEO/PM-only deliverables summary.
+* `tests/test_workflow.py` — reviewer criteria (code/budget/spec), Pass, Fail → retry → Pass, Fail × 3 → needs-human-review, end-to-end workflow runs that save an artifact and commit it to the blackboard.
 
 ---
 
 ## 🗺️ Roadmap
 
-- [ ] **Agent memory** — each agent remembers past brainstorms and decisions
+- [x] **Agent memory** — Blackboard with short-term working memory and persisted long-term artifacts
+- [x] **Tools for agents** — sandboxed filesystem, Python REPL, calculator, web fetch/search, with per-role permissions
+- [x] **Approval loop** — Worker → Reviewer with acceptance criteria, max 3 iterations, blackboard commit
 - [ ] **More providers** — Gemini, Mistral, local models via llama.cpp
 - [ ] **Web UI** — the shared chat as a small web app, with live brainstorming
-- [ ] **Tools for agents** — let Kai run tests, let Nora read a real spreadsheet, let Iris query a database
+- [ ] **More tools for agents** — let Kai run tests, let Nora read a real spreadsheet, let Iris query a database
 - [ ] **Async brainstorms** — agents discuss in parallel and the CEO merges the results
 - [ ] **Meeting mode** — scheduled stand-ups: each agent reports status, blockers and next steps
 
@@ -251,7 +421,16 @@ No. The default `mock` provider generates sensible, role-specific replies with n
 In demo mode they are deterministic, role-specific templates built from each agent's definition — good enough to try the flow, see the structure and test ideas. With `--provider openai` (or anthropic/ollama) the same agents, prompts and flow drive a real model.
 
 **Can the agents actually write code or spend money?**
-Not yet. This version is a discussion and planning company: the agents plan, decide and write. Tool use (running code, reading files, calling APIs) is on the roadmap.
+They can now write and check things with tools: Kai can write files
+and run code in the sandbox, Nora can calculate budgets, and any
+artifact they produce must pass a Reviewer before it is committed.
+They cannot spend real money or run code outside the sandbox.
+
+**Where do approved artifacts live?**
+As files under `workspace/` (e.g. `workspace/launch-budget.md`) and
+as long-term entries in the blackboard (`workspace/blackboard.json`).
+Generated files are git-ignored by default; commit them deliberately
+if you want them in the repo.
 
 **How do I add a 9th agent?**
 Add a block to `config/agents.yaml` — see "Add a new agent" above. No Python changes are needed for the agent to appear in `--list-agents`, `chat` and `run`.

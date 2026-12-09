@@ -123,6 +123,23 @@ class MockProvider:
     name: str = "mock"
 
     def generate(self, agent, prompt: str) -> str:
+        # Tool-call demo: when the tool loop invites a call and the task
+        # is about numbers/files, the mock agent emits one real tool call
+        # (parsed by src/tools.py) instead of plain prose. After tool
+        # results arrive, it answers normally.
+        if "Tool results so far" not in prompt and "You may call tools" in prompt:
+            # Only the task itself (not the tool descriptions, which also
+            # mention budgets and files) may trigger a demo tool call,
+            # and only with a tool this agent is actually allowed to use.
+            task_text = _extract(prompt, "Task") or _extract(prompt, "Topic") or ""
+            lowered = task_text.lower()
+            allowed = getattr(agent, "tools", None) or []
+            if ("budget" in lowered or "calculator" in lowered or "total" in lowered) and "calculator" in allowed:
+                return ('[TOOL: calculator {"expression": "1200 + 350"}]\n'
+                        "Checking the budget total with the calculator first.")
+            if ("file" in lowered or "workspace" in lowered) and "filesystem" in allowed:
+                return ('[TOOL: filesystem {"operation": "list", "path": "."}]\n'
+                        "Let me check the workspace files first.")
         topic = _extract(prompt, "Topic") or _extract(prompt, "Task") or "this project"
         # "Round: 2 of 3" -> 2. Plain int() would fail on "2 of 3".
         round_match = re.search(r"^Round:\s*(\d+)", prompt, re.MULTILINE | re.IGNORECASE)

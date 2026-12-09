@@ -32,6 +32,12 @@ class Agent:
     kpis: list = field(default_factory=list)
     system_prompt: str = ""
     emoji: str = "🤖"
+    tools: list = field(default_factory=list)
+    tool_policy: str = ""
+
+    def can_use_tool(self, name: str) -> bool:
+        """True if this agent may call ``name`` (base name before any '.')."""
+        return name in self.tools or name.split(".")[0] in self.tools
 
     def __str__(self) -> str:  # pragma: no cover - convenience
         return f"{self.name} ({self.role})"
@@ -47,12 +53,14 @@ class Agent:
     def intro(self) -> str:
         responsibilities = "; ".join(self.responsibilities) or "—"
         kpis = ", ".join(self.kpis) or "—"
+        tools = ", ".join(self.tools) if self.tools else "none"
         return (
             f"{self.display_name}\n"
             f"  Mission: {self.mission}\n"
             f"  Responsibilities: {responsibilities}\n"
             f"  Decision style: {self.decision_style}\n"
-            f"  KPIs: {kpis}"
+            f"  KPIs: {kpis}\n"
+            f"  Tools: {tools}"
         )
 
 
@@ -79,6 +87,8 @@ def load_agents(config_path: str | Path = DEFAULT_CONFIG) -> list[Agent]:
                 kpis=item.get("kpis", []),
                 system_prompt=item.get("system_prompt", ""),
                 emoji=item.get("emoji", "🤖"),
+                tools=item.get("tools", []),
+                tool_policy=item.get("tool_policy", ""),
             )
         )
     if not agents:

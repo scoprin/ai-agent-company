@@ -26,6 +26,10 @@ def answer_once(company, message: str) -> list[dict]:
     agents = company.route_task(message)
     turns: list[dict] = []
     context = ""
+    board = getattr(company, "blackboard", None)
+    if board is not None:
+        board.post("User", "messages", "chat", message)
+        board.working.set_task(message)
     for agent in agents:
         if agent.key == "ceo" and turns:
             prompt = (
@@ -37,7 +41,11 @@ def answer_once(company, message: str) -> list[dict]:
             prompt = f"Task: {message}\nAnswer the user as {agent.role}, in 3-5 sentences."
         text = agent.respond(company.provider, prompt)
         turns.append({"agent": agent, "text": text})
+        if board is not None:
+            board.post(agent.name, "messages", "chat", text)
         context += f"- {agent.name} ({agent.role}): {text}\n"
+    if board is not None and turns:
+        board.post(turns[-1]["agent"].name, "decisions", "chat answer", turns[-1]["text"])
     return turns
 
 

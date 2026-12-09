@@ -49,11 +49,20 @@ class BrainstormSession:
         self.rounds = max(1, rounds)
         self.turns: list[dict] = []  # {"agent": Agent | None, "text": str, "round": int}
         self.user_comments: list[str] = []
+        # Shared memory: every turn is also posted to the blackboard.
+        self.blackboard = getattr(company, "blackboard", None)
+        if self.blackboard is not None:
+            self.blackboard.post("company", "task", "topic", topic)
+            self.blackboard.working.set_task(topic)
 
     # -- internal helpers -------------------------------------------------
 
     def _say(self, agent, text: str, round_no: int) -> None:
         self.turns.append({"agent": agent, "text": text, "round": round_no})
+        if self.blackboard is not None:
+            name = agent.name if agent is not None else "User"
+            self.blackboard.working.set_round(round_no)
+            self.blackboard.post(name, "messages", f"round {round_no}", text)
 
     def _context(self, round_no: int) -> str:
         lines = []
@@ -101,6 +110,8 @@ class BrainstormSession:
             )
             summary = ceo.respond(self.company.provider, summary_prompt)
             self._say(ceo, summary, round_no=round_no)
+            if self.blackboard is not None:
+                self.blackboard.post(ceo.name, "decisions", f"round {round_no} summary", summary)
 
             if interactive:
                 try:
@@ -115,7 +126,13 @@ class BrainstormSession:
 
         return self.turns
 
-    # -- transcript ---------------------------------------------------------
+    # -- blackboard -----------------------------------------------------------
+
+    def save_blackboard(self, path: str | Path | None = None) -> Path | None:
+        """Persist the session blackboard (no-op when the company has none)."""
+        if self.blackboard is None:
+            return None
+        return self.blackboard.save(path)
 
     def to_markdown(self) -> str:
         lines = [

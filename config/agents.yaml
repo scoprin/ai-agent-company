@@ -11,6 +11,8 @@ agents:
     role: CEO
     title: Chief Executive Officer
     emoji: "👩‍💼"
+    tools: [filesystem, calculator, web_fetch, web_search]
+    tool_policy: "Read-only summary tools: may read files and check numbers, but does not write code or spend money."
     mission: "Set the company strategy, make final decisions, and keep every team aligned on one clear goal."
     responsibilities:
       - "Define the company vision, strategy and priorities"
@@ -29,6 +31,8 @@ agents:
     role: Project Manager
     title: Project Manager
     emoji: "📋"
+    tools: [filesystem, calculator, web_fetch, web_search]
+    tool_policy: "Planning tools: may read/write plans and check numbers, but does not run code."
     mission: "Turn strategy into a plan with owners, milestones and deadlines — and keep the plan on track."
     responsibilities:
       - "Break work into phases, tasks and owners"
@@ -47,6 +51,8 @@ agents:
     role: Product Manager
     title: Product Manager
     emoji: "🎯"
+    tools: [web_fetch, web_search, filesystem]
+    tool_policy: "Research tools: may fetch and search the web and read/write specs, but does not run code or touch budgets."
     mission: "Own the product vision and roadmap, and make sure the product solves a real user problem."
     responsibilities:
       - "Define the product vision, personas and user needs"
@@ -65,6 +71,8 @@ agents:
     role: Software Engineer
     title: Software Engineer
     emoji: "💻"
+    tools: [filesystem, python_repl, web_fetch, web_search, calculator]
+    tool_policy: "Full builder tools: may read/write files, run code in the sandbox, and check numbers."
     mission: "Design and build reliable, maintainable software — and keep the technical quality high."
     responsibilities:
       - "Design system architecture and choose the stack"
@@ -83,6 +91,8 @@ agents:
     role: Finance Officer
     title: Finance Officer
     emoji: "💰"
+    tools: [calculator, filesystem]
+    tool_policy: "Numbers tools only: may calculate budgets and read/write budget files, but may not run code or fetch the web."
     mission: "Keep the company financially healthy: budget, costs, pricing and return on investment."
     responsibilities:
       - "Own the budget and track spend vs. plan"
@@ -101,6 +111,8 @@ agents:
     role: HR Manager
     title: HR Manager
     emoji: "🤝"
+    tools: []
+    tool_policy: "No tools: people decisions are made by conversation, not by scripts, files or searches."
     mission: "Build a healthy team: hire well, support people, and protect the culture."
     responsibilities:
       - "Define roles, hiring plans and onboarding"
@@ -119,6 +131,8 @@ agents:
     role: Marketing Manager
     title: Marketing Manager
     emoji: "📣"
+    tools: [web_fetch, web_search, filesystem]
+    tool_policy: "Research tools: may fetch and search the web and read/write copy, but does not run code or touch budgets."
     mission: "Make the product impossible to ignore: positioning, messaging and growth."
     responsibilities:
       - "Define positioning, audience and messaging"
@@ -137,6 +151,8 @@ agents:
     role: Data Analyst
     title: Data Analyst
     emoji: "📊"
+    tools: [python_repl, calculator, filesystem, web_fetch, web_search]
+    tool_policy: "Analysis tools: may run calculations and sandbox code, read/write data files, and fetch sources."
     mission: "Turn data into decisions: measure what matters, test assumptions, and report the truth."
     responsibilities:
       - "Define the metrics that matter for each goal"
